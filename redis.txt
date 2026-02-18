@@ -1,0 +1,150 @@
+vm1번 서버 ip 10.10.10.1, vm1번 서버 ip 10.10.10.2, vm1번 서버 ip 10.10.10.3 으로 총 3대의 vm 서버 자원을 할당 받았어. 이 세대의 vm 서버를 센티넬로 구성가능해? 가능하다면 각 ip별로 자세하게 실행계획을 세워줘
+
+
+
+-----------
+
+가능합니다. 3대로 Redis Sentinel 고가용성(1 마스터 + 2 레플리카 + 3 센티넬) 구성이 됩니다. 아래는 각 IP별 실행 계획입니다.
+
+공통 전제
+
+OS: Ubuntu/Debian 기준
+포트: Redis 6379, Sentinel 26379
+내부망만 허용(방화벽 열기)
+비밀번호는 강력한 값으로統一: <PW>
+영속성: appendonly yes 권장
+공통 설치
+각 VM에서:
+sudo apt update && sudo apt install -y redis-server redis-sentinel
+방화벽(필요 시): sudo ufw allow 6379/tcp && sudo ufw allow 26379/tcp
+VM1 (10.10.10.1) — 마스터
+/etc/redis/redis.conf 설정:
+bind 0.0.0.0
+port 6379
+requirepass <PW>
+appendonly yes
+서비스:
+sudo systemctl enable --now redis-server
+Sentinel 설정(/etc/redis/sentinel.conf):
+port 26379
+bind 0.0.0.0
+sentinel monitor mymaster 10.10.10.1 6379 2
+sentinel auth-pass mymaster <PW>
+sentinel down-after-milliseconds mymaster 5000
+sentinel parallel-syncs mymaster 1
+sentinel failover-timeout mymaster 60000
+서비스:
+sudo systemctl enable --now redis-sentinel
+VM2 (10.10.10.2) — 레플리카
+/etc/redis/redis.conf 설정:
+bind 0.0.0.0
+port 6379
+requirepass <PW>
+replicaof 10.10.10.1 6379
+masterauth <PW>
+appendonly yes
+서비스:
+sudo systemctl enable --now redis-server
+Sentinel 설정(/etc/redis/sentinel.conf):
+port 26379
+bind 0.0.0.0
+sentinel monitor mymaster 10.10.10.1 6379 2
+sentinel auth-pass mymaster <PW>
+sentinel down-after-milliseconds mymaster 5000
+sentinel parallel-syncs mymaster 1
+sentinel failover-timeout mymaster 60000
+서비스:
+sudo systemctl enable --now redis-sentinel
+VM3 (10.10.10.3) — 레플리카
+/etc/redis/redis.conf 설정:
+bind 0.0.0.0
+port 6379
+requirepass <PW>
+replicaof 10.10.10.1 6379
+masterauth <PW>
+appendonly yes
+서비스:
+sudo systemctl enable --now redis-server
+Sentinel 설정(/etc/redis/sentinel.conf):
+VM2와 동일
+서비스:
+sudo systemctl enable --now redis-sentinel
+확인/검증
+마스터 상태:
+redis-cli -h 10.10.10.1 -a <PW> info replication
+레플리카 동기화:
+redis-cli -h 10.10.10.2 -a <PW> info replication
+redis-cli -h 10.10.10.3 -a <PW> info replication
+Sentinel 마스터 조회(각 VM 아무 곳에서):
+redis-cli -h 10.10.10.1 -p 26379 sentinel get-master-addr-by-name mymaster
+redis-cli -h 10.10.10.2 -p 26379 sentinel get-master-addr-by-name mymaster
+redis-cli -h 10.10.10.3 -p 26379 sentinel get-master-addr-by-name mymaster
+장애조치 테스트:
+VM1에서 redis-server 중지 후(마스터 다운)
+위 Sentinel 명령으로 새로운 마스터 IP가 10.10.10.2 또는 10.10.10.3로 승격되었는지 확인
+복구 시 VM1은 자동으로 레플리카로 붙음(replicaof 설정 유지)
+운영 팁
+
+requirepass/ACL 필수, 외부 공개 금지.
+AOF 활성화와 주기적 백업 병행.
+애플리케이션은 Sentinel 엔드포인트를 사용해 자동 장애조치 활용(예: 여러 Sentinel를 클라이언트에 설정)
+
+----------------------
+-- 장애 조치 테스트
+----------------------
+
+Redis Sentinel 장애조치(마스터 다운→레플리카 승격) 테스트 절차와 예상 결과:
+
+사전 확인
+
+각 VM에서 Sentinel가 마스터를 감시 중인지 확인
+redis-cli -h 10.10.10.1 -p 26379 sentinel masters
+예상: name=mymaster, ip=10.10.10.1, port=6379, num-slaves=2, quorum=2
+현재 마스터/슬레이브 상태 확인
+redis-cli -h 10.10.10.1 -a <PW> info replication → role:master, connected_slaves:2
+redis-cli -h 10.10.10.2 -a <PW> info replication → role:slave, master_host:10.10.10.1
+redis-cli -h 10.10.10.3 -a <PW> info replication → role:slave, master_host:10.10.10.1
+장애 유발(마스터 중지)
+
+VM1에서 Redis 서버 중지
+sudo systemctl stop redis-server
+Sentinel가 마스터 다운을 감지해 투표 후 failover 수행(수초 소요)
+장애조치 결과 확인
+
+Sentinel로 새 마스터 조회
+redis-cli -h 10.10.10.2 -p 26379 sentinel get-master-addr-by-name mymaster
+redis-cli -h 10.10.10.3 -p 26379 sentinel get-master-addr-by-name mymaster
+예상: ["10.10.10.2","6379"] 또는 ["10.10.10.3","6379"]로 변경됨
+새 마스터의 역할 확인
+redis-cli -h 10.10.10.2 -a <PW> info replication
+또는 10.10.10.3에서 동일 명령
+예상: 승격된 노드 → role:master, connected_slaves:1
+나머지 슬레이브가 새 마스터를 따르는지 확인
+승격되지 않은 노드에서 info replication
+예상: role:slave, master_host=<새 마스터 IP>
+Sentinel 이벤트 로그 확인
+
+redis-cli -h 10.10.10.2 -p 26379 sentinel ckquorum mymaster → OK if quorum met
+redis-cli -h 10.10.10.2 -p 26379 sentinel failover mymaster → 수동 트리거(테스트용), 자동 장애조치가 이미 했으면 불필요
+/var/log/redis/ 또는 journalctl에서 “+sdown”, “+odown”, “+failover-triggered”, “+switch-master” 이벤트 확인
+예상: +switch-master mymaster 10.10.10.1 6379 10.10.10.2 6379
+복구 테스트(기존 마스터 재가동)
+
+VM1에서 Redis 재시작
+sudo systemctl start redis-server
+재가동 후 역할 확인
+redis-cli -h 10.10.10.1 -a <PW> info replication
+예상: role:slave, master_host=<현재 마스터 IP>로 자동 합류
+쓰기 테스트
+새 마스터에 set 키 → OK, 슬레이브에서 동일 키 get → 값 복제 확인
+애플리케이션 측 확인(선택)
+
+클라이언트가 Sentinel를 통해 마스터를 조회하도록 설정했다면
+장애 전후에도 쓰기 성공 유지
+예상: 짧은 failover 동안 일시적 오류 가능하나 재시도 시 정상
+문제 발생 시 체크 포인트
+
+Sentinel quorum 설정이 2인지, 3개 센티넬 모두 기동 중인지
+requirepass/masterauth 불일치로 레플리카가 마스터에 붙지 못하는지
+방화벽에서 6379/26379가 상호 통신 가능한지
+네트워크 지연으로 down-after-milliseconds가 너무 짧지 않은지(기본 5000ms 적당)
