@@ -1,0 +1,50 @@
+                       List of relations
+ Schema |                Name                | Type  |  Owner  
+--------+------------------------------------+-------+---------
+ public | alembic_version                    | table | airflow
+ public | asset                              | table | airflow
+ public | asset_active                       | table | airflow
+ public | asset_alias                        | table | airflow
+ public | asset_alias_asset                  | table | airflow
+ public | asset_alias_asset_event            | table | airflow
+ public | asset_dag_run_queue                | table | airflow
+ public | asset_event                        | table | airflow
+ public | asset_trigger                      | table | airflow
+ public | backfill                           | table | airflow
+ public | backfill_dag_run                   | table | airflow
+ public | callback_request                   | table | airflow
+ public | connection                         | table | airflow
+ public | dag                                | table | airflow
+ public | dag_bundle                         | table | airflow
+ public | dag_code                           | table | airflow
+ public | dag_owner_attributes               | table | airflow
+ public | dag_priority_parsing_request       | table | airflow
+ public | dag_run                            | table | airflow
+ public | dag_run_note                       | table | airflow
+ public | dag_schedule_asset_alias_reference | table | airflow
+ public | dag_schedule_asset_name_reference  | table | airflow
+ public | dag_schedule_asset_reference       | table | airflow
+ public | dag_schedule_asset_uri_reference   | table | airflow
+ public | dag_tag                            | table | airflow
+ public | dag_version                        | table | airflow
+ public | dag_warning                        | table | airflow
+ public | dagrun_asset_event                 | table | airflow
+ public | deadline                           | table | airflow
+ public | import_error                       | table | airflow
+ public | job                                | table | airflow
+ public | log                                | table | airflow
+ public | log_template                       | table | airflow
+ public | rendered_task_instance_fields      | table | airflow
+ public | serialized_dag                     | table | airflow
+ public | slot_pool                          | table | airflow
+ public | task_instance                      | table | airflow
+ public | task_instance_history              | table | airflow
+ public | task_instance_note                 | table | airflow
+ public | task_map                           | table | airflow
+ public | task_outlet_asset_reference        | table | airflow
+ public | task_reschedule                    | table | airflow
+ public | trigger                            | table | airflow
+ public | variable                           | table | airflow
+ public | xcom                               | table | airflow
+(45 rows)
+
